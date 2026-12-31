@@ -1,0 +1,178 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Установщик Voice PC (WiX 3). Собирается скриптом installer/build.py.
+     Файлы программы (dist/VoicePC) собирает heat в AppFiles.wxs. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi"
+     xmlns:util="http://schemas.microsoft.com/wix/UtilExtension">
+  <Product Id="*" Name="Voice PC" Language="1049" Codepage="1251" Version="$(var.Version)"
+           Manufacturer="Dilkon" UpgradeCode="E92EECD8-3435-43EB-8982-BE934F36D7BD">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Platform="x64"
+             Languages="1049" SummaryCodepage="1251"
+             Description="Voice PC — озвучка субтитров из PS Remote Play" Manufacturer="Dilkon" />
+
+    <!-- Обновление: старая версия удаляется после установки новой, поэтому скачанные голоса остаются. -->
+    <MajorUpgrade Schedule="afterInstallExecute"
+                  DowngradeErrorMessage="Уже установлена более новая версия Voice PC." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="VoicePC.ico" SourceFile="$(var.ArtDir)\voicepc.ico" />
+    <Property Id="ARPPRODUCTICON" Value="VoicePC.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/Dilkon/voice-pc" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <WixVariable Id="WixUIBannerBmp" Value="$(var.ArtDir)\banner.bmp" />
+    <WixVariable Id="WixUIDialogBmp" Value="$(var.ArtDir)\dialog.bmp" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="Voice PC">
+          <Directory Id="MODELSDIR" Name="models">
+            <Directory Id="TTSDIR" Name="tts">
+              <Directory Id="VOSKDIR" Name="vosk-model-tts-ru-0.9-multi">
+                <Directory Id="BERTDIR" Name="bert" />
+              </Directory>
+            </Directory>
+          </Directory>
+        </Directory>
+      </Directory>
+      <Directory Id="DesktopFolder" />
+      <Directory Id="ProgramMenuFolder" />
+    </Directory>
+
+    <!-- Папка голосов: их скачивает окно загрузки от имени пользователя, поэтому ему даётся право записи.
+         При удалении программы скачанные голоса удаляются. -->
+    <PropertyRef Id="WIX_ACCOUNT_USERS" />
+    <Component Id="Voices" Directory="TTSDIR" Guid="2EBC8BA4-8A03-447F-98A8-A9C3FEE2D529" Win64="yes">
+      <CreateFolder>
+        <util:PermissionEx User="[WIX_ACCOUNT_USERS]" GenericAll="yes" />
+      </CreateFolder>
+      <RemoveFile Id="RmBert" Directory="BERTDIR" Name="*" On="uninstall" />
+      <RemoveFolder Id="RmBertDir" Directory="BERTDIR" On="uninstall" />
+      <RemoveFile Id="RmVosk" Directory="VOSKDIR" Name="*" On="uninstall" />
+      <RemoveFolder Id="RmVoskDir" Directory="VOSKDIR" On="uninstall" />
+      <RemoveFile Id="RmTts" Directory="TTSDIR" Name="*" On="uninstall" />
+      <RemoveFolder Id="RmTtsDir" Directory="TTSDIR" On="uninstall" />
+      <RemoveFolder Id="RmModelsDir" Directory="MODELSDIR" On="uninstall" />
+      <RegistryValue Root="HKLM" Key="Software\VoicePC" Name="voices" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <Component Id="Shortcuts" Directory="INSTALLFOLDER" Guid="47A9EF5A-AEB8-442C-88D9-2CB1426AD2F9" Win64="yes">
+      <Shortcut Id="DesktopShortcut" Directory="DesktopFolder" Name="Voice PC"
+                Description="Озвучка субтитров из PS Remote Play"
+                Target="[#$(var.ExeId)]" WorkingDirectory="INSTALLFOLDER" />
+      <Shortcut Id="MenuShortcut" Directory="ProgramMenuFolder" Name="Voice PC"
+                Description="Озвучка субтитров из PS Remote Play"
+                Target="[#$(var.ExeId)]" WorkingDirectory="INSTALLFOLDER" />
+      <RegistryValue Root="HKLM" Key="Software\VoicePC" Name="installdir" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+    </Component>
+
+    <Feature Id="Main" Title="Voice PC" Level="1">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentRef Id="Voices" />
+      <ComponentRef Id="Shortcuts" />
+    </Feature>
+
+    <!-- Загрузка голосов: окно с прогрессом (VoicePC.exe с ключом download-models), установка ждёт его закрытия.
+         При тихой установке (/qn) не запускается — программа предложит скачать голоса сама. -->
+    <CustomAction Id="DownloadVoices" FileKey="$(var.ExeId)" ExeCommand="--download-models"
+                  Execute="deferred" Impersonate="yes" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="DownloadVoices" Before="InstallFinalize">NOT REMOVE~="ALL" AND UILevel &gt;= 4</Custom>
+    </InstallExecuteSequence>
+
+    <!-- Запуск программы после установки (галочка на последнем шаге). -->
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Запустить Voice PC" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <Property Id="WixShellExecTarget" Value="[#$(var.ExeId)]" />
+    <CustomAction Id="LaunchApp" BinaryKey="WixCA" DllEntry="WixShellExec" Impersonate="yes" />
+
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
+    <UIRef Id="VoiceUI" />
+  </Product>
+
+  <!-- Шаги: приветствие → папка → место на диске → готово к установке → установка → конец. -->
+  <Fragment>
+    <UI Id="VoiceUI">
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Tahoma" Size="8" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Tahoma" Size="12" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Tahoma" Size="9" Bold="yes" />
+      <TextStyle Id="VoiceUI_Font_Red" FaceName="Tahoma" Size="8" Bold="yes" Red="200" />
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+      <Property Id="WixUI_Mode" Value="InstallDir" />
+
+      <DialogRef Id="BrowseDlg" />
+      <DialogRef Id="DiskCostDlg" />
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="ResumeDlg" />
+      <DialogRef Id="UserExit" />
+      <DialogRef Id="OutOfDiskDlg" />
+      <DialogRef Id="OutOfRbDiskDlg" />
+
+      <ProgressText Action="DownloadVoices">Загрузка голосов (~1,2 ГБ)…</ProgressText>
+
+      <Dialog Id="SpaceDlg" Width="370" Height="270" Title="!(loc.InstallDirDlg_Title)">
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)">
+          <Publish Event="NewDialog" Value="VerifyReadyDlg">OutOfDiskSpace &lt;&gt; 1</Publish>
+          <Publish Event="SpawnDialog" Value="OutOfDiskDlg">OutOfDiskSpace = 1</Publish>
+        </Control>
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)">
+          <Publish Event="NewDialog" Value="InstallDirDlg">1</Publish>
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg">1</Publish>
+        </Control>
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="!(loc.InstallDirDlgBannerBitmap)" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="280" Height="15" Transparent="yes" NoPrefix="yes"
+                 Text="{\WixUI_Font_Title}Проверка свободного места" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes"
+                 Text="Хватит ли места на диске для программы и голосов." />
+        <Control Id="Text" Type="Text" X="20" Y="52" Width="330" Height="40" NoPrefix="yes"
+                 Text="Файлы программы — около 0,4 ГБ. Голоса (~1,2 ГБ) скачиваются из интернета во время установки; пока распаковывается архив, нужно ещё ~0,8 ГБ. В столбце «Требуется» это уже учтено." />
+        <Control Id="VolumeList" Type="VolumeCostList" X="20" Y="96" Width="330" Height="100" Sunken="yes" Fixed="yes" Remote="yes"
+                 Text="{110}{55}{55}{55}{55}" />
+        <Control Id="Ok" Type="Text" X="20" Y="203" Width="330" Height="26" NoPrefix="yes" Hidden="yes"
+                 Text="Места достаточно. Нажмите «Далее».">
+          <Condition Action="show">OutOfDiskSpace &lt;&gt; 1</Condition>
+          <Condition Action="hide">OutOfDiskSpace = 1</Condition>
+        </Control>
+        <Control Id="Warn" Type="Text" X="20" Y="203" Width="330" Height="26" NoPrefix="yes" Hidden="yes"
+                 Text="{\VoiceUI_Font_Red}Недостаточно места на выбранном диске. Вернитесь и выберите другую папку или освободите место.">
+          <Condition Action="show">OutOfDiskSpace = 1</Condition>
+          <Condition Action="hide">OutOfDiskSpace &lt;&gt; 1</Condition>
+        </Control>
+      </Dialog>
+
+      <Publish Dialog="BrowseDlg" Control="OK" Event="DoAction" Value="WixUIValidatePath" Order="3">1</Publish>
+      <Publish Dialog="BrowseDlg" Control="OK" Event="SpawnDialog" Value="InvalidDirDlg" Order="4"><![CDATA[NOT WIXUI_DONTVALIDATEPATH AND WIXUI_INSTALLDIR_VALID<>"1"]]></Publish>
+
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchApp" Order="1">WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed</Publish>
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999">1</Publish>
+
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg">NOT Installed</Publish>
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg">Installed AND PATCH</Publish>
+
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg">1</Publish>
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="SetTargetPath" Value="[WIXUI_INSTALLDIR]" Order="1">1</Publish>
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="DoAction" Value="WixUIValidatePath" Order="2">NOT WIXUI_DONTVALIDATEPATH</Publish>
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="SpawnDialog" Value="InvalidDirDlg" Order="3"><![CDATA[NOT WIXUI_DONTVALIDATEPATH AND WIXUI_INSTALLDIR_VALID<>"1"]]></Publish>
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="NewDialog" Value="SpaceDlg" Order="4">WIXUI_DONTVALIDATEPATH OR WIXUI_INSTALLDIR_VALID="1"</Publish>
+      <Publish Dialog="InstallDirDlg" Control="ChangeFolder" Property="_BrowseProperty" Value="[WIXUI_INSTALLDIR]" Order="1">1</Publish>
+      <Publish Dialog="InstallDirDlg" Control="ChangeFolder" Event="SpawnDialog" Value="BrowseDlg" Order="2">1</Publish>
+
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="SpaceDlg" Order="1">NOT Installed</Publish>
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="2">Installed AND NOT PATCH</Publish>
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="2">Installed AND PATCH</Publish>
+
+      <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg">1</Publish>
+      <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg">1</Publish>
+      <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="VerifyReadyDlg">1</Publish>
+      <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg">1</Publish>
+    </UI>
+    <UIRef Id="WixUI_Common" />
+  </Fragment>
+</Wix>

@@ -6,6 +6,9 @@ from .paths import CONFIG_DIR
 
 
 def main():
+    if "--download-models" in sys.argv:  # вызывает установщик
+        from .ui.download_dialog import run_installer_mode  # noqa: I001
+        sys.exit(run_installer_mode())
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(
         level=logging.INFO,
@@ -19,6 +22,9 @@ def main():
 
     app = QApplication(sys.argv)
     app.setApplicationName("Voice PC")
+    from pathlib import Path
+    from PySide6.QtGui import QIcon
+    app.setWindowIcon(QIcon(str(Path(__file__).parent / "ui" / "icon.png")))
     w = MainWindow()
     w.show()
     # Для проверок: VOICEPC_SHOT=путь.png [VOICEPC_SHOT_SEC=N] — снимок своего окна и выход.

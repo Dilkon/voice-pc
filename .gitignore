@@ -6,5 +6,5 @@ models/tts/
 samples/
 build/
 dist/
-*.spec
+tools/
 *.part

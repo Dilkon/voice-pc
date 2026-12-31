@@ -329,7 +329,7 @@ class Controller:
         if self.load_error:
             return f"Ошибка загрузки: {self.load_error}", True
         if not available(self.s.voice):
-            return "Голос не установлен: запустите scripts\\download_models.py", True
+            return "Голоса не скачаны — нажмите «Скачать голоса»", True
         if self.message:
             return self.message, True
         if not self.capture.hwnd:

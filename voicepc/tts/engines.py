@@ -78,7 +78,7 @@ class Engines:
 
     def _get_piper(self, name):
         if name not in self._piper:
-            from piper import PiperVoice
+            from piper_tts import PiperVoice
             self._piper[name] = PiperVoice.load(str(TTS / f"{name}.onnx"))
         return self._piper[name]
 
@@ -95,7 +95,7 @@ class Engines:
                 s = self._get_vosk()
                 audio = s.synth_audio(text, speaker_id=self._vosk_speakers.get(name, 0), speech_rate=rate)
                 return np.asarray(audio, np.int16), self._vosk_rate
-            from piper.config import SynthesisConfig
+            from piper_tts.config import SynthesisConfig
             v = self._get_piper(name)
             parts = [c.audio_int16_array for c in v.synthesize(text, syn_config=SynthesisConfig(length_scale=1.0 / rate))]
             audio = np.concatenate(parts) if parts else np.zeros(0, np.int16)
