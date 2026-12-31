@@ -9,6 +9,9 @@ from dataclasses import dataclass, field
 import numpy as np
 import sounddevice as sd
 
+from ..errors import explain
+from ..i18n import tr
+
 log = logging.getLogger(__name__)
 
 SILENCE = 400      # амплитуда PCM 16 бит, ниже — тишина
@@ -109,7 +112,7 @@ class Player:
                     item.chunks.put(resample(trim_silence(audio, sr), sr, OUT_RATE))
             except Exception as e:  # noqa: BLE001
                 log.exception("synth")
-                self._on_error(f"Ошибка синтеза: {e}")
+                self._on_error(tr("Ошибка синтеза: {e}", e=explain(e)))
             finally:
                 item.chunks.put(None)
 

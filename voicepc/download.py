@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
+from .errors import UserError
+from .i18n import tr
 from .paths import TTS
 
 VOSK_NAME = "vosk-model-tts-ru-0.9-multi"
@@ -35,12 +37,12 @@ class Item:
 def missing(folder: Path = TTS) -> list[Item]:
     items = []
     if not (folder / VOSK_NAME / "model.onnx").exists():
-        items.append(Item("Русские голоса (Vosk)", VOSK_URL, folder / f"{VOSK_NAME}.zip", unzip=True))
+        items.append(Item(tr("Русские голоса (Vosk)"), VOSK_URL, folder / f"{VOSK_NAME}.zip", unzip=True))
     for n in PIPER_VOICES:
         onnx = folder / f"uk_UA-{n}-high.onnx"
-        title = f"Украинский голос {n.capitalize()}"
+        title = tr("Украинский голос {name}", name=n.capitalize())
         if not Path(str(onnx) + ".json").exists():
-            items.append(Item(title + " (настройки)", PIPER.format(n=n) + ".json", Path(str(onnx) + ".json")))
+            items.append(Item(tr("{title} (настройки)", title=title), PIPER.format(n=n) + ".json", Path(str(onnx) + ".json")))
         if not onnx.exists():
             items.append(Item(title, PIPER.format(n=n), onnx))
     return items
@@ -62,11 +64,11 @@ def download_all(progress: Progress, cancel: Optional[threading.Event] = None, f
     free = shutil.disk_usage(folder).free
     need = needed_bytes(items)
     if free < need:
-        raise OSError(f"Мало места на диске: нужно {need / 1e9:.1f} ГБ, свободно {free / 1e9:.1f} ГБ")
+        raise UserError(tr("Мало места на диске: нужно {need} ГБ, свободно {free} ГБ", need=f"{need / 1e9:.1f}", free=f"{free / 1e9:.1f}"))
     for k, it in enumerate(items):
         _fetch(it, lambda d, t: progress(it.title, d, t, k, len(items)), cancel)
         if it.unzip:
-            progress(it.title + " — распаковка", 0, 0, k, len(items))
+            progress(tr("{title} — распаковка", title=it.title), 0, 0, k, len(items))
             with zipfile.ZipFile(it.dest) as z:
                 for m in z.infolist():
                     if cancel and cancel.is_set():

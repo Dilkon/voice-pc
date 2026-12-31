@@ -11,7 +11,7 @@
 
     <!-- Обновление: старая версия удаляется после установки новой, поэтому скачанные голоса остаются. -->
     <MajorUpgrade Schedule="afterInstallExecute"
-                  DowngradeErrorMessage="Уже установлена более новая версия Voice PC." />
+                  DowngradeErrorMessage="Уже установлена более новая версия Voice PC. / Уже встановлено новішу версію Voice PC." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
     <Icon Id="VoicePC.ico" SourceFile="$(var.ArtDir)\voicepc.ico" />
@@ -37,6 +37,15 @@
       <Directory Id="ProgramMenuFolder" />
     </Directory>
 
+    <!-- Язык установки и программы (ru / uk): с прошлой установки, иначе язык Windows, иначе русский.
+         Программа читает его из реестра (voicepc/i18n.py). -->
+    <Property Id="APPLANG" Value="ru" Secure="yes" />
+    <Property Id="SAVEDLANG">
+      <RegistrySearch Id="SavedLang" Root="HKLM" Key="Software\VoicePC" Name="language" Type="raw" Win64="yes" />
+    </Property>
+    <SetProperty Action="SetLangSaved" Id="APPLANG" Value="[SAVEDLANG]" After="AppSearch" Sequence="first">SAVEDLANG</SetProperty>
+    <SetProperty Action="SetLangWindows" Id="APPLANG" Value="uk" After="AppSearch" Sequence="first">NOT SAVEDLANG AND UserLanguageID = 1058</SetProperty>
+
     <!-- Папка голосов: их скачивает окно загрузки от имени пользователя, поэтому ему даётся право записи.
          При удалении программы скачанные голоса удаляются. -->
     <PropertyRef Id="WIX_ACCOUNT_USERS" />
@@ -61,6 +70,7 @@
       <Shortcut Id="MenuShortcut" Directory="ProgramMenuFolder" Name="Voice PC"
                 Description="Озвучка субтитров из PS Remote Play"
                 Target="[#$(var.ExeId)]" WorkingDirectory="INSTALLFOLDER" />
+      <RegistryValue Root="HKLM" Key="Software\VoicePC" Name="language" Type="string" Value="[APPLANG]" />
       <RegistryValue Root="HKLM" Key="Software\VoicePC" Name="installdir" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
     </Component>
 
@@ -72,23 +82,30 @@
 
     <!-- Загрузка голосов: окно с прогрессом (VoicePC.exe с ключом download-models), установка ждёт его закрытия.
          При тихой установке (/qn) не запускается — программа предложит скачать голоса сама. -->
-    <CustomAction Id="DownloadVoices" FileKey="$(var.ExeId)" ExeCommand="--download-models"
+    <CustomAction Id="DownloadVoices" FileKey="$(var.ExeId)" ExeCommand="--download-models --lang [APPLANG]"
                   Execute="deferred" Impersonate="yes" Return="ignore" />
     <InstallExecuteSequence>
       <Custom Action="DownloadVoices" Before="InstallFinalize">NOT REMOVE~="ALL" AND UILevel &gt;= 4</Custom>
     </InstallExecuteSequence>
 
     <!-- Запуск программы после установки (галочка на последнем шаге). -->
-    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Запустить Voice PC" />
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
     <Property Id="WixShellExecTarget" Value="[#$(var.ExeId)]" />
     <CustomAction Id="LaunchApp" BinaryKey="WixCA" DllEntry="WixShellExec" Impersonate="yes" />
 
     <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
     <UIRef Id="VoiceUI" />
+    <UIRef Id="UiTexts" />
+
+    <!-- Мастер всегда начинается с выбора языка, приветствие открывает уже он. -->
+    <InstallUISequence>
+      <Show Dialog="LanguageDlg" Before="ProgressDlg">NOT (Installed AND (RESUME OR Preselected))</Show>
+      <Show Dialog="WelcomeDlg" Before="ProgressDlg">0</Show>
+      <Show Dialog="MaintenanceWelcomeDlg" Before="ProgressDlg">0</Show>
+    </InstallUISequence>
   </Product>
 
-  <!-- Шаги: приветствие → папка → место на диске → готово к установке → установка → конец. -->
+  <!-- Шаги: язык → приветствие → папка → место на диске → готово к установке → установка → конец. -->
   <Fragment>
     <UI Id="VoiceUI">
       <TextStyle Id="WixUI_Font_Normal" FaceName="Tahoma" Size="8" />
@@ -113,6 +130,30 @@
 
       <ProgressText Action="DownloadVoices">Загрузка голосов (~1,2 ГБ)…</ProgressText>
 
+      <Dialog Id="LanguageDlg" Width="370" Height="270" Title="Voice PC">
+        <Control Id="Language" Type="RadioButtonGroup" X="35" Y="85" Width="200" Height="50" Property="APPLANG">
+          <RadioButtonGroup Property="APPLANG">
+            <RadioButton Value="ru" X="0" Y="0" Width="200" Height="18" Text="Русский" />
+            <RadioButton Value="uk" X="0" Y="24" Width="200" Height="18" Text="Українська" />
+          </RadioButtonGroup>
+        </Control>
+        <Control Id="Next" Type="PushButton" X="216" Y="243" Width="66" Height="17" Default="yes" Text="Далее / Далі">
+          <Publish Event="NewDialog" Value="WelcomeDlg" Order="900">NOT Installed</Publish>
+          <Publish Event="NewDialog" Value="MaintenanceWelcomeDlg" Order="901">Installed</Publish>
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="288" Y="243" Width="76" Height="17" Cancel="yes" Text="Отмена / Скасувати">
+          <Publish Event="SpawnDialog" Value="CancelDlg" Order="900">1</Publish>
+        </Control>
+        <!-- Без картинки во всё окно: она закрывает переключатель. -->
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="!(loc.InstallDirDlgBannerBitmap)" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="15" Y="15" Width="280" Height="15" Transparent="yes" NoPrefix="yes"
+                 Text="{\WixUI_Font_Title}Выберите язык / Виберіть мову" />
+        <Control Id="Text" Type="Text" X="35" Y="150" Width="300" Height="30" NoPrefix="yes"
+                 Text="Язык установки и программы.&#13;&#10;Мова інсталяції та програми." />
+      </Dialog>
+
       <Dialog Id="SpaceDlg" Width="370" Height="270" Title="!(loc.InstallDirDlg_Title)">
         <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)">
           <Publish Event="NewDialog" Value="VerifyReadyDlg">OutOfDiskSpace &lt;&gt; 1</Publish>
@@ -128,20 +169,20 @@
         <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
         <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
         <Control Id="Title" Type="Text" X="15" Y="6" Width="280" Height="15" Transparent="yes" NoPrefix="yes"
-                 Text="{\WixUI_Font_Title}Проверка свободного места" />
+                 Text="{\WixUI_Font_Title}[L_SpaceTitle]" />
         <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes"
-                 Text="Хватит ли места на диске для программы и голосов." />
+                 Text="[L_SpaceDescription]" />
         <Control Id="Text" Type="Text" X="20" Y="52" Width="330" Height="40" NoPrefix="yes"
-                 Text="Файлы программы — около 0,4 ГБ. Голоса (~1,2 ГБ) скачиваются из интернета во время установки; пока распаковывается архив, нужно ещё ~0,8 ГБ. В столбце «Требуется» это уже учтено." />
+                 Text="[L_SpaceText]" />
         <Control Id="VolumeList" Type="VolumeCostList" X="20" Y="96" Width="330" Height="100" Sunken="yes" Fixed="yes" Remote="yes"
-                 Text="{110}{55}{55}{55}{55}" />
+                 Text="{45}{72}{50}{92}{71}" />
         <Control Id="Ok" Type="Text" X="20" Y="203" Width="330" Height="26" NoPrefix="yes" Hidden="yes"
-                 Text="Места достаточно. Нажмите «Далее».">
+                 Text="[L_SpaceOk]">
           <Condition Action="show">OutOfDiskSpace &lt;&gt; 1</Condition>
           <Condition Action="hide">OutOfDiskSpace = 1</Condition>
         </Control>
         <Control Id="Warn" Type="Text" X="20" Y="203" Width="330" Height="26" NoPrefix="yes" Hidden="yes"
-                 Text="{\VoiceUI_Font_Red}Недостаточно места на выбранном диске. Вернитесь и выберите другую папку или освободите место.">
+                 Text="{\VoiceUI_Font_Red}[L_SpaceWarn]">
           <Condition Action="show">OutOfDiskSpace = 1</Condition>
           <Condition Action="hide">OutOfDiskSpace &lt;&gt; 1</Condition>
         </Control>

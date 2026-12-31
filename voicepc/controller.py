@@ -10,6 +10,8 @@ import cv2
 import numpy as np
 
 from .capture import WindowCapture, is_minimized
+from .errors import explain
+from .i18n import tr
 from .ocr.paddle import OcrResult, PaddleOcr
 from .paths import LEXICON
 from .pipeline.characters import Characters, split
@@ -115,7 +117,7 @@ class Controller:
             self._engines.preload([v for v in voices if available(v)])
         except Exception as e:  # noqa: BLE001
             log.exception("load")
-            self.load_error = str(e)
+            self.load_error = explain(e)
         self.loading = False
         self._notify()
 
@@ -239,7 +241,7 @@ class Controller:
             r = self._ocr.recognize(band)
         except Exception as e:  # noqa: BLE001
             log.exception("ocr")
-            r = OcrResult("", 0, 0, [], [f"ошибка: {e}"])
+            r = OcrResult("", 0, 0, [], [tr("ошибка: {e}", e=explain(e))])
         finally:
             with self._lock:
                 self._busy -= 1
@@ -325,24 +327,24 @@ class Controller:
 
     def status(self) -> tuple[str, bool]:
         if self.loading:
-            return "Загрузка моделей…", False
+            return tr("Загрузка моделей…"), False
         if self.load_error:
-            return f"Ошибка загрузки: {self.load_error}", True
+            return tr("Ошибка загрузки: {e}", e=self.load_error), True
         if not available(self.s.voice):
-            return "Голоса не скачаны — нажмите «Скачать голоса»", True
+            return tr("Голоса не скачаны — нажмите «Скачать голоса»"), True
         if self.message:
             return self.message, True
         if not self.capture.hwnd:
-            return "Выберите окно PS Remote Play", False
+            return tr("Выберите окно PS Remote Play"), False
         if self.window_closed:
-            return "Окно закрыто — выберите снова", True
+            return tr("Окно закрыто — выберите снова"), True
         if is_minimized(self.capture.hwnd):
-            return "Окно свёрнуто — разверните его (можно за другими окнами)", True
+            return tr("Окно свёрнуто — разверните его (можно за другими окнами)"), True
         if self.running and self.ocr_time_ms > 0:
-            t = f"OCR {self.ocr_time_ms} мс"
+            t = tr("OCR {ms} мс", ms=self.ocr_time_ms)
             if self.latency_ms > 0:
-                t += f" · текст {self.latency_ms} мс"
+                t += " · " + tr("текст {ms} мс", ms=self.latency_ms)
             if self.speech_latency_ms > 0:
-                t += f" · звук {self.speech_latency_ms} мс"
+                t += " · " + tr("звук {ms} мс", ms=self.speech_latency_ms)
             return t, False
-        return "Готово", False
+        return tr("Готово"), False

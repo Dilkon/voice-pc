@@ -8,7 +8,8 @@ from .paths import CONFIG_DIR
 def main():
     if "--download-models" in sys.argv:  # вызывает установщик
         from .ui.download_dialog import run_installer_mode  # noqa: I001
-        sys.exit(run_installer_mode())
+        lang = sys.argv[sys.argv.index("--lang") + 1] if "--lang" in sys.argv[:-1] else ""
+        sys.exit(run_installer_mode(lang))
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(
         level=logging.INFO,

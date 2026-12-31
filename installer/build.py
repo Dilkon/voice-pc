@@ -3,7 +3,8 @@
 1) PyInstaller собирает программу в dist/VoicePC;
 2) WiX 3 (tools/wix, скачивается сам) собирает из неё MSI;
 3) в MSI добавляется резерв места под голоса (таблица ReserveCost), чтобы
-   проверка свободного места учитывала то, что скачается во время установки."""
+   проверка свободного места учитывала то, что скачается во время установки;
+4) VoicePC.exe и MSI подписываются, если задан сертификат (см. installer/sign.py)."""
 import re
 import shutil
 import subprocess
@@ -16,6 +17,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from voicepc import __version__  # noqa: E402
 from voicepc.download import PEAK_BYTES  # noqa: E402
+
+import sign  # noqa: E402  (installer/sign.py)
+import ui_texts  # noqa: E402  (installer/ui_texts.py)
 
 BUILD = ROOT / "build"
 DIST = ROOT / "dist"
@@ -76,21 +80,22 @@ def wix() -> Path:
     exe_id = re.search(r'<File Id="(\w+)"[^>]*Source="\$\(var\.SourceDir\)\\VoicePC\.exe"', text).group(1)
     text = text.replace("<Component ", '<Component Win64="yes" ')
     wxs.write_text(text, encoding="utf-8")
+    loc, ui = ui_texts.generate(BUILD)
     defs = [f"-dVersion={__version__}", f"-dSourceDir={APP}", f"-dArtDir={art}", f"-dExeId={exe_id}"]
     objs = BUILD / "obj"
     objs.mkdir(exist_ok=True)
     run(WIX / "candle.exe", "-nologo", "-arch", "x64", "-ext", "WixUIExtension", "-ext", "WixUtilExtension",
-        *defs, "-out", f"{objs}\\", ROOT / "installer" / "Product.wxs", wxs)
+        *defs, "-out", f"{objs}\\", ROOT / "installer" / "Product.wxs", wxs, ui)
     msi = DIST / f"VoicePC-{__version__}.msi"
-    run(WIX / "light.exe", "-nologo", "-ext", "WixUIExtension", "-ext", "WixUtilExtension", "-cultures:ru-ru",
+    run(WIX / "light.exe", "-nologo", "-ext", "WixUIExtension", "-ext", "WixUtilExtension", "-cultures:ru-ru", "-loc", loc,
         "-spdb", "-sice:ICE61", "-sice:ICE91",
         "-sice:ICE43", "-sice:ICE57", "-sice:ICE69",  # ярлыки per-machine: ложные срабатывания
-        "-out", msi, objs / "Product.wixobj", objs / "AppFiles.wixobj")
+        "-out", msi, objs / "Product.wixobj", objs / "AppFiles.wixobj", objs / "UiTexts.wixobj")
     return msi
 
 
-def reserve_space(msi: Path):
-    """Резерв места под голоса: MSI покажет его в «Требуется» и не даст ставить на заполненный диск."""
+def patch_msi(msi: Path):
+    """То, чего не умеет WiX. Резерв места под голоса: MSI покажет его в «Требуется» и не даст ставить на заполненный диск."""
     import warnings
     warnings.simplefilter("ignore", DeprecationWarning)
     import msilib
@@ -100,6 +105,8 @@ def reserve_space(msi: Path):
                 "PRIMARY KEY `ReserveKey`)").Execute(None)
     db.OpenView(f"INSERT INTO `ReserveCost` (`ReserveKey`, `Component_`, `ReserveFolder`, `ReserveLocal`, "
                 f"`ReserveSource`) VALUES ('VoiceModels', 'Voices', 'TTSDIR', {PEAK_BYTES}, 0)").Execute(None)
+    ui_texts.static_progress(db)
+    ui_texts.enlarge_errors(db)
     db.Commit()
 
 
@@ -108,6 +115,10 @@ if __name__ == "__main__":
     version_info()
     if "--skip-exe" not in sys.argv:
         pyinstaller()
+    sign.sign(APP / "VoicePC.exe")  # до упаковки в MSI
     msi = wix()
-    reserve_space(msi)
+    patch_msi(msi)
+    sign.sign(msi)  # последним: любое изменение MSI портит подпись
     print(f"\nГотово: {msi}  ({msi.stat().st_size / 1e6:.0f} МБ)")
+    if not sign.enabled():
+        print("Внимание: файлы не подписаны (см. README, «Подпись»).")

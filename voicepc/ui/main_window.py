@@ -1,14 +1,16 @@
 """Главное окно: слева картинка окна PS Remote Play с рамкой зоны, справа управление."""
 import numpy as np
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
-from PySide6.QtGui import QFont, QImage, QKeySequence, QPixmap, QShortcut, QTextCursor
+from PySide6.QtGui import QFont, QImage, QPixmap, QTextCursor
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QMainWindow,
                                QPushButton, QSizePolicy, QSlider, QTextEdit, QVBoxLayout, QWidget)
 
 from ..capture import list_windows
 from ..controller import Controller
+from ..i18n import lang, set_lang, tr
 from ..settings import Settings
 from ..tts.engines import available, voices_for
+from . import hotkey
 from .style import STYLE
 from .zone_view import ZoneView
 
@@ -42,7 +44,6 @@ def options(items, current, on_pick, parent_layout):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Voice PC — озвучка субтитров")
         self.resize(1400, 820)
         self.setStyleSheet(STYLE)
         self.bridge = Bridge()
@@ -57,7 +58,6 @@ class MainWindow(QMainWindow):
         lay.setSpacing(0)
         self.view = ZoneView()
         self.view.zone = (self.s.zone_left, self.s.zone_top, self.s.zone_right, self.s.zone_bottom)
-        self.view.hint = "Запустите PS Remote Play и выберите его окно справа."
         self.view.zoneChanged.connect(self._zone_dragged)
         self.view.zoneCommitted.connect(self._zone_committed)
         lay.addWidget(self.view, 1)
@@ -69,10 +69,10 @@ class MainWindow(QMainWindow):
         pl.setSpacing(10)
         lay.addWidget(panel)
 
-        self.status = QLabel("Загрузка моделей…", objectName="status")
+        self.status = QLabel(objectName="status")
         self.status.setWordWrap(True)
         pl.addWidget(self.status)
-        self.get_voices = QPushButton("⬇ Скачать голоса (≈1,2 ГБ)")
+        self.get_voices = QPushButton()
         self.get_voices.clicked.connect(self._download_voices)
         self.get_voices.hide()
         pl.addWidget(self.get_voices)
@@ -81,26 +81,26 @@ class MainWindow(QMainWindow):
         self.windows = QComboBox()
         self.windows.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.windows.activated.connect(self._window_picked)
-        refresh = QPushButton("↻")
-        refresh.setToolTip("Обновить список окон")
+        self.refresh_btn = refresh = QPushButton("↻")
         refresh.setFixedWidth(40)
         refresh.clicked.connect(self._fill_windows)
-        wrow.addWidget(QLabel("Окно"))
+        self.window_label = QLabel()
+        wrow.addWidget(self.window_label)
         wrow.addWidget(self.windows, 1)
         wrow.addWidget(refresh)
         pl.addLayout(wrow)
 
         brow = QHBoxLayout()
-        self.start = QPushButton("▶ СТАРТ", objectName="start")
+        self.start = QPushButton(objectName="start")
         self.start.setMinimumHeight(72)
         self.start.clicked.connect(self._toggle)
-        self.reset = QPushButton("↺ СБРОС", objectName="reset")
+        self.reset = QPushButton(objectName="reset")
         self.reset.setMinimumHeight(72)
         self.reset.clicked.connect(self.c.reset)
         brow.addWidget(self.start, 2)
         brow.addWidget(self.reset, 1)
         pl.addLayout(brow)
-        QShortcut(QKeySequence("F9"), self, activated=self._toggle)
+        self._hotkey = hotkey.register(int(self.winId()))
 
         self.transcript = QTextEdit()
         self.transcript.setReadOnly(True)
@@ -119,11 +119,31 @@ class MainWindow(QMainWindow):
         pl.addWidget(self.debug_text)
 
         self.setCentralWidget(root)
-        self._build_settings()
+        self._set_texts()
         self._fill_windows(auto=True)
         self._timer = QTimer(self, interval=300, timeout=self.refresh)
         self._timer.start()
         self.refresh()
+
+    # ---------- язык ----------
+
+    def _set_texts(self):
+        """Все постоянные надписи; остальные обновляет refresh()."""
+        self.setWindowTitle(tr("Voice PC — озвучка субтитров"))
+        self.view.hint = tr("Запустите PS Remote Play и выберите его окно справа.")
+        self.get_voices.setText(tr("⬇ Скачать голоса (≈1,2 ГБ)"))
+        self.window_label.setText(tr("Окно"))
+        self.refresh_btn.setToolTip(tr("Обновить список окон"))
+        self.reset.setText(tr("↺ СБРОС"))
+        if self.windows.count():
+            self.windows.setItemText(0, tr("— выберите окно —"))
+        self._build_settings()
+        self.view.update()
+
+    def _pick_lang(self, value):
+        self.c.set("ui_lang", value)
+        set_lang(value)
+        QTimer.singleShot(0, lambda: (self._set_texts(), self.refresh()))
 
     # ---------- настройки ----------
 
@@ -162,20 +182,24 @@ class MainWindow(QMainWindow):
             self._groups.append(g)
             self._row(label, row)
 
-        opt_row("Текст", [("ukr", "Укр", True), ("rus", "Ру", True), ("eng", "Eng", True)], s.ocr_lang, "ocr_lang")
-        opt_row("Голос", [("uk", "Укр", True), ("ru", "Ру", True)], s.voice_lang, "voice_lang")
+        # Подпись на двух языках, чтобы нужную кнопку нашёл любой.
+        row, _, g = options([("ru", "Рус", True), ("uk", "Укр", True)], lang(), self._pick_lang, self.settings_box)
+        self._groups.append(g)
+        self._row("Язык / Мова", row)
+        opt_row(tr("Текст"), [("ukr", "Укр", True), ("rus", "Ру", True), ("eng", "Eng", True)], s.ocr_lang, "ocr_lang")
+        opt_row(tr("Голос"), [("uk", "Укр", True), ("ru", "Ру", True)], s.voice_lang, "voice_lang")
         key = "voice_uk" if s.voice_lang == "uk" else "voice_ru"
         timbre = QComboBox()
         for v in voices_for(s.voice_lang):
-            timbre.addItem(v.label + ("" if available(v.id) else " (не установлен)"), v.id)
+            timbre.addItem(tr(v.label) + ("" if available(v.id) else tr(" (не установлен)")), v.id)
         timbre.setCurrentIndex(max(0, timbre.findData(s.voice)))
         timbre.activated.connect(lambda i: self._set(key, timbre.itemData(i)))
-        self._row("Тембр", timbre)
+        self._row(tr("Тембр"), timbre)
 
         rate = QSlider(Qt.Horizontal)
         rate.setRange(16, 50)  # 0.8..2.5 с шагом 0.05
         rate.setValue(round(s.speech_rate * 20))
-        fmt = lambda x: f"Скорость {x:.2f}".rstrip("0").rstrip(".") + "×"
+        fmt = lambda x: tr("Скорость") + f" {x:.2f}".rstrip("0").rstrip(".") + "×"
         cap = self._row(fmt(s.speech_rate), rate)
 
         def on_rate(v):
@@ -183,17 +207,19 @@ class MainWindow(QMainWindow):
             self._set("speech_rate", v / 20)
         rate.valueChanged.connect(on_rate)
 
-        chars = QCheckBox("у каждого «Имя:» свой голос")
+        chars = QCheckBox(tr("у каждого «Имя:» свой голос"))
         chars.setChecked(s.character_voices)
         chars.toggled.connect(lambda v: self._set("character_voices", v))
-        self._row("Персонажи", chars)
+        self._row(tr("Персонажи"), chars)
 
-        dbg = QCheckBox("что видит OCR")
+        dbg = QCheckBox(tr("что видит OCR"))
         dbg.setChecked(s.debug)
         dbg.toggled.connect(lambda v: self._set("debug", v))
-        self._row("Отладка", dbg)
+        self._row(tr("Отладка"), dbg)
 
-        hint = QLabel("Рамку тяните мышью за края, внутри — двигать. F9 — старт/стоп.")
+        keys = tr("{key} — старт/стоп, даже из игры.", key=hotkey.NAME) if self._hotkey else \
+            tr("{key} занята другой программой — используйте кнопку СТАРТ.", key=hotkey.NAME)
+        hint = QLabel(tr("Рамку тяните мышью за края, внутри — двигать.") + " " + keys)
         hint.setProperty("class", "caption")
         hint.setWordWrap(True)
         self.settings_box.addWidget(hint)
@@ -208,7 +234,7 @@ class MainWindow(QMainWindow):
     def _fill_windows(self, auto=False):
         self.windows.clear()
         wins = list_windows()
-        self.windows.addItem("— выберите окно —", 0)
+        self.windows.addItem(tr("— выберите окно —"), 0)
         for w in wins:
             self.windows.addItem(w.title, w.hwnd)
         if auto and wins:
@@ -248,6 +274,12 @@ class MainWindow(QMainWindow):
             self.c.toggle_running()
             self.refresh()
 
+    def nativeEvent(self, event_type, message):
+        if hotkey.is_hotkey(event_type, message):
+            self._toggle()
+            return True, 0
+        return super().nativeEvent(event_type, message)
+
     # ---------- обновление ----------
 
     def _schedule_refresh(self):
@@ -267,7 +299,7 @@ class MainWindow(QMainWindow):
             self.status.style().polish(self.status)
 
         self.start.setEnabled(not c.loading and not c.load_error and bool(c.capture.hwnd))
-        self.start.setText("■ СТОП" if c.running else "▶ СТАРТ")
+        self.start.setText(tr("■ СТОП") if c.running else tr("▶ СТАРТ"))
         if self.start.property("running") != c.running:
             self.start.setProperty("running", c.running)
             self.start.style().unpolish(self.start)
@@ -279,7 +311,7 @@ class MainWindow(QMainWindow):
         self.view.dim = not c.running
 
         html = (_esc(c.transcript) + (f' <span style="color:rgba(189,189,189,0.6)">{_esc(c.live_text)}</span>' if c.live_text else "")) \
-            or '<span style="color:#777">Текст субтитров появится здесь</span>'
+            or f'<span style="color:#777">{tr("Текст субтитров появится здесь")}</span>'
         if html != self._shown_html:
             self._shown_html = html
             self.transcript.setHtml(html)
@@ -295,7 +327,7 @@ class MainWindow(QMainWindow):
             img = QImage(np.ascontiguousarray(band).data, w, h, band.strides[0], QImage.Format_ARGB32).copy()
             self.debug_img.setPixmap(QPixmap.fromImage(img).scaledToWidth(388, Qt.SmoothTransformation))
             r = dbg.result
-            self.debug_text.setText(f"{r.time_ms} мс, уверенность {r.confidence}%\n" + "\n".join(r.raw))
+            self.debug_text.setText(tr("{ms} мс, уверенность {conf}%", ms=r.time_ms, conf=r.confidence) + "\n" + "\n".join(r.raw))
             self.view.set_boxes(r.boxes, w, h)
         elif dbg is None and self.view.boxes:
             self.view.set_boxes([], 1, 1)
@@ -312,6 +344,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, e):
         self.c.capture.stop()
+        hotkey.unregister(int(self.winId()))
         super().closeEvent(e)
 
 
