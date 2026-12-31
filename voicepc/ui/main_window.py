@@ -5,6 +5,7 @@ from PySide6.QtGui import QFont, QImage, QPixmap, QTextCursor
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QMainWindow,
                                QPushButton, QSizePolicy, QSlider, QTextEdit, QVBoxLayout, QWidget)
 
+from .. import AUTHOR, __version__
 from ..capture import list_windows
 from ..controller import Controller
 from ..i18n import lang, set_lang, tr
@@ -223,6 +224,9 @@ class MainWindow(QMainWindow):
         hint.setProperty("class", "caption")
         hint.setWordWrap(True)
         self.settings_box.addWidget(hint)
+        about = QLabel(f"Voice PC {__version__} · " + tr("автор: {name}", name=AUTHOR))
+        about.setStyleSheet("color: #777; font-size: 12px;")
+        self.settings_box.addWidget(about)
 
     def _set(self, key, value, rebuild=False):
         self.c.set(key, value)

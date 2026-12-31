@@ -3,8 +3,7 @@
 1) PyInstaller собирает программу в dist/VoicePC;
 2) WiX 3 (tools/wix, скачивается сам) собирает из неё MSI;
 3) в MSI добавляется резерв места под голоса (таблица ReserveCost), чтобы
-   проверка свободного места учитывала то, что скачается во время установки;
-4) VoicePC.exe и MSI подписываются, если задан сертификат (см. installer/sign.py)."""
+   проверка свободного места учитывала то, что скачается во время установки."""
 import re
 import shutil
 import subprocess
@@ -15,10 +14,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from voicepc import __version__  # noqa: E402
+from voicepc import AUTHOR, __version__  # noqa: E402
 from voicepc.download import PEAK_BYTES  # noqa: E402
 
-import sign  # noqa: E402  (installer/sign.py)
 import ui_texts  # noqa: E402  (installer/ui_texts.py)
 
 BUILD = ROOT / "build"
@@ -52,7 +50,8 @@ def version_info():
     (BUILD / "version_info.txt").write_text(f"""VSVersionInfo(
   ffi=FixedFileInfo(filevers={v}, prodvers={v}),
   kids=[StringFileInfo([StringTable('041904B0', [
-    StringStruct('CompanyName', 'Dilkon'),
+    StringStruct('CompanyName', '{AUTHOR}'),
+    StringStruct('LegalCopyright', '© 2026 {AUTHOR}. GPL-3.0-or-later'),
     StringStruct('FileDescription', 'Voice PC — озвучка субтитров'),
     StringStruct('FileVersion', '{__version__}'),
     StringStruct('ProductName', 'Voice PC'),
@@ -115,10 +114,6 @@ if __name__ == "__main__":
     version_info()
     if "--skip-exe" not in sys.argv:
         pyinstaller()
-    sign.sign(APP / "VoicePC.exe")  # до упаковки в MSI
     msi = wix()
     patch_msi(msi)
-    sign.sign(msi)  # последним: любое изменение MSI портит подпись
     print(f"\nГотово: {msi}  ({msi.stat().st_size / 1e6:.0f} МБ)")
-    if not sign.enabled():
-        print("Внимание: файлы не подписаны (см. README, «Подпись»).")

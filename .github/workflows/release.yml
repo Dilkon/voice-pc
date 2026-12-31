@@ -1,4 +1,4 @@
-# Проверка и сборка неподписанного установщика на серверах GitHub.
+# Проверка и сборка установщика на серверах GitHub.
 # Запуск вручную: вкладка Actions → «Установщик» → Run workflow. MSI появится в артефактах запуска.
 name: Установщик
 on: workflow_dispatch
@@ -13,8 +13,8 @@ jobs:
     env:
       PYTHONUTF8: "1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
@@ -24,6 +24,6 @@ jobs:
       - run: python installer/build.py
       - uses: actions/upload-artifact@v7
         with:
-          name: VoicePC-unsigned
+          name: VoicePC
           path: dist/*.msi
           if-no-files-found: error
